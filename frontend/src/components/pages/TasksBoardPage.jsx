@@ -1,0 +1,235 @@
+import React, { useEffect, useState } from "react"
+import { useParams, useNavigate } from "react-router-dom"
+import { useDispatch, useSelector } from "react-redux"
+import { fetchTasksBoard, updateTaskStatus, reprioritizeTasksThunk } from "../../store/taskSlice.js"
+import { regenerateTasks } from "../../store/projectSlice.js"
+import Navbar from "../layout/Navbar.jsx"
+import { FiPlus, FiArrowLeft, FiRefreshCw, FiZap, FiCpu } from "react-icons/fi"
+import toast from "react-hot-toast"
+
+const COLUMNS = [
+    { key: "todo", label: "To Do", emoji: "📋", bg: "bg-slate-50", header: "bg-slate-100 text-slate-700", badge: "bg-slate-200 text-slate-700", border: "border-slate-200", dot: "bg-slate-400" },
+    { key: "in-progress", label: "In Progress", emoji: "⚡", bg: "bg-amber-50", header: "bg-amber-100 text-amber-800", badge: "bg-amber-200 text-amber-800", border: "border-amber-200", dot: "bg-amber-500" },
+    { key: "completed", label: "Completed", emoji: "✅", bg: "bg-emerald-50", header: "bg-emerald-100 text-emerald-800", badge: "bg-emerald-200 text-emerald-800", border: "border-emerald-200", dot: "bg-emerald-500" },
+    { key: "blocked", label: "Blocked", emoji: "🚫", bg: "bg-red-50", header: "bg-red-100 text-red-800", badge: "bg-red-200 text-red-800", border: "border-red-200", dot: "bg-red-500" },
+]
+
+const REPRIO_CRITERIA = [
+    { value: "deadline", label: "By Deadline" },
+    { value: "risk", label: "By Risk Level" },
+    { value: "team_size", label: "By Team Size" },
+    { value: "dependencies", label: "By Dependencies" },
+]
+
+const priorityLabel = (p) => {
+    if (p >= 80) return { label: "CRITICAL", cls: "bg-red-100 text-red-700" }
+    if (p >= 60) return { label: "HIGH", cls: "bg-orange-100 text-orange-700" }
+    if (p >= 40) return { label: "MEDIUM", cls: "bg-yellow-100 text-yellow-700" }
+    return { label: "LOW", cls: "bg-green-100 text-green-700" }
+}
+
+const TaskCard = ({ task, onDragStart }) => {
+    const pri = priorityLabel(task.priority ?? 50)
+    return (
+        <div
+            draggable
+            onDragStart={() => onDragStart(task)}
+            className="bg-white rounded-xl border border-gray-100 shadow-sm p-4 cursor-grab active:cursor-grabbing hover:shadow-md hover:border-indigo-200 transition select-none"
+        >
+            <h3 className="font-bold text-gray-900 text-sm mb-1.5 leading-snug">{task.name}</h3>
+            {task.description && (
+                <p className="text-xs text-gray-500 mb-3 line-clamp-2 leading-relaxed">{task.description}</p>
+            )}
+            <div className="flex flex-wrap gap-1.5 items-center">
+                <span className={`text-xs font-bold px-2 py-0.5 rounded-full ${pri.cls}`}>{pri.label}</span>
+                {task.assignedToName && (
+                    <span className="flex items-center gap-1 text-xs bg-purple-50 text-purple-600 font-semibold px-2 py-0.5 rounded-full">
+                        <div className="w-4 h-4 rounded-full bg-gradient-to-br from-purple-400 to-indigo-500 flex items-center justify-center text-white text-[8px] font-black">
+                            {task.assignedToName[0]?.toUpperCase()}
+                        </div>
+                        {task.assignedToName}
+                    </span>
+                )}
+                {!task.assignedToName && task.assignedRole && (
+                    <span className="text-xs bg-indigo-50 text-indigo-600 font-semibold px-2 py-0.5 rounded-full capitalize">
+                        {task.assignedRole.replace(/-/g, " ")}
+                    </span>
+                )}
+                {task.estimatedDays && (
+                    <span className="text-xs text-gray-400 font-semibold ml-auto">~{task.estimatedDays}d</span>
+                )}
+            </div>
+        </div>
+    )
+}
+
+const TasksBoardPage = () => {
+    const { projectId } = useParams()
+    const navigate = useNavigate()
+    const dispatch = useDispatch()
+    const { board, loading, reprioritizing } = useSelector((state) => state.tasks)
+    const { regenerating } = useSelector((state) => state.projects)
+    const [draggedTask, setDraggedTask] = useState(null)
+    const [dragOverCol, setDragOverCol] = useState(null)
+    const [criteria, setCriteria] = useState("deadline")
+    const [showReprio, setShowReprio] = useState(false)
+
+    useEffect(() => { dispatch(fetchTasksBoard(projectId)) }, [projectId, dispatch])
+
+    const handleDrop = async (status) => {
+        if (draggedTask && draggedTask.status !== status) {
+            await dispatch(updateTaskStatus({ projectId, taskId: draggedTask._id, status }))
+            dispatch(fetchTasksBoard(projectId))
+        }
+        setDraggedTask(null)
+        setDragOverCol(null)
+    }
+
+    const handleRegenerate = async () => {
+        const result = await dispatch(regenerateTasks(projectId))
+        if (regenerateTasks.fulfilled.match(result)) {
+            toast.success("Tasks regenerated by AI!")
+            dispatch(fetchTasksBoard(projectId))
+        } else {
+            toast.error(result.payload || "Regeneration failed")
+        }
+    }
+
+    const handleReprioritize = async () => {
+        setShowReprio(false)
+        const result = await dispatch(reprioritizeTasksThunk({ projectId, criteria }))
+        if (reprioritizeTasksThunk.fulfilled.match(result)) {
+            toast.success(`${result.payload.updated} tasks reprioritized!`)
+            dispatch(fetchTasksBoard(projectId))
+        } else {
+            toast.error(result.payload || "Reprioritization failed")
+        }
+    }
+
+    const totalTasks = COLUMNS.reduce((sum, col) => sum + (board?.[col.key]?.length ?? 0), 0)
+
+    if (loading) return (
+        <div className="min-h-screen bg-gray-50">
+            <Navbar />
+            <div className="flex items-center justify-center h-[calc(100vh-64px)]">
+                <div className="text-center">
+                    <div className="w-12 h-12 border-4 border-indigo-600 border-t-transparent rounded-full animate-spin mx-auto mb-4" />
+                    <p className="text-gray-500 font-medium">Loading tasks board...</p>
+                </div>
+            </div>
+        </div>
+    )
+
+    return (
+        <div className="min-h-screen bg-gray-50">
+            <Navbar />
+            <div className="max-w-[1400px] mx-auto px-4 sm:px-6 lg:px-8 py-8">
+                {/* Header */}
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-8">
+                    <div>
+                        <button onClick={() => navigate(`/projects/${projectId}/dashboard`)} className="flex items-center gap-1.5 text-gray-400 hover:text-indigo-600 text-sm font-semibold mb-2 transition">
+                            <FiArrowLeft size={14} /> Back to Dashboard
+                        </button>
+                        <h1 className="text-3xl font-black text-gray-900">Tasks Board</h1>
+                        <p className="text-gray-500 text-sm mt-1">{totalTasks} task{totalTasks !== 1 ? "s" : ""} total &mdash; drag cards to update status</p>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                        <button
+                            onClick={() => dispatch(fetchTasksBoard(projectId))}
+                            className="flex items-center gap-2 px-4 py-2.5 border border-gray-200 bg-white rounded-xl text-gray-600 hover:bg-gray-50 font-semibold text-sm transition shadow-sm"
+                        >
+                            <FiRefreshCw size={14} /> Refresh
+                        </button>
+
+                        {/* AI Reprioritize */}
+                        <div className="relative">
+                            <button
+                                onClick={() => setShowReprio(!showReprio)}
+                                disabled={reprioritizing}
+                                className="flex items-center gap-2 px-4 py-2.5 border border-purple-200 bg-purple-50 text-purple-700 rounded-xl hover:bg-purple-100 font-semibold text-sm transition shadow-sm disabled:opacity-50"
+                            >
+                                {reprioritizing ? (
+                                    <div className="w-4 h-4 border-2 border-purple-600 border-t-transparent rounded-full animate-spin" />
+                                ) : <FiCpu size={14} />}
+                                AI Reprioritize
+                            </button>
+                            {showReprio && (
+                                <div className="absolute right-0 top-full mt-2 w-56 bg-white rounded-xl shadow-xl border border-gray-100 z-10 p-3">
+                                    <p className="text-xs font-bold text-gray-600 mb-2">Reprioritization Criteria</p>
+                                    {REPRIO_CRITERIA.map((c) => (
+                                        <label key={c.value} className="flex items-center gap-2 p-2 rounded-lg hover:bg-gray-50 cursor-pointer">
+                                            <input type="radio" name="criteria" value={c.value} checked={criteria === c.value} onChange={() => setCriteria(c.value)} className="accent-purple-600" />
+                                            <span className="text-sm text-gray-700">{c.label}</span>
+                                        </label>
+                                    ))}
+                                    <button onClick={handleReprioritize} className="mt-2 w-full px-4 py-2 bg-purple-600 text-white rounded-lg text-sm font-bold hover:bg-purple-700">
+                                        Apply
+                                    </button>
+                                </div>
+                            )}
+                        </div>
+
+                        {/* AI Regenerate */}
+                        <button
+                            onClick={handleRegenerate}
+                            disabled={regenerating}
+                            className="flex items-center gap-2 px-4 py-2.5 border border-indigo-200 bg-indigo-50 text-indigo-700 rounded-xl hover:bg-indigo-100 font-semibold text-sm transition shadow-sm disabled:opacity-50"
+                        >
+                            {regenerating ? (
+                                <div className="w-4 h-4 border-2 border-indigo-600 border-t-transparent rounded-full animate-spin" />
+                            ) : <FiZap size={14} />}
+                            Regenerate
+                        </button>
+
+                        <button
+                            onClick={() => navigate(`/projects/${projectId}/tasks/new`)}
+                            className="flex items-center gap-2 px-5 py-2.5 bg-indigo-600 text-white rounded-xl hover:bg-indigo-700 font-bold text-sm transition shadow-sm"
+                        >
+                            <FiPlus size={16} /> New Task
+                        </button>
+                    </div>
+                </div>
+
+                {/* Kanban Board */}
+                <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-5">
+                    {COLUMNS.map((col) => {
+                        const tasks = board?.[col.key] ?? []
+                        const isOver = dragOverCol === col.key
+                        return (
+                            <div
+                                key={col.key}
+                                onDragOver={(e) => { e.preventDefault(); setDragOverCol(col.key) }}
+                                onDragLeave={() => setDragOverCol(null)}
+                                onDrop={() => handleDrop(col.key)}
+                                className={`rounded-2xl border-2 transition flex flex-col min-h-[520px] ${col.border} ${isOver ? "border-indigo-400 scale-[1.01] shadow-lg" : ""} ${col.bg}`}
+                            >
+                                <div className={`flex items-center justify-between px-4 py-3 rounded-t-2xl ${col.header}`}>
+                                    <div className="flex items-center gap-2 font-black text-sm">
+                                        <span className={`w-2.5 h-2.5 rounded-full ${col.dot}`} />
+                                        {col.emoji} {col.label}
+                                    </div>
+                                    <span className={`px-2.5 py-0.5 rounded-full text-xs font-black ${col.badge}`}>{tasks.length}</span>
+                                </div>
+                                <div className="flex-1 p-3 space-y-3 overflow-y-auto">
+                                    {tasks.length > 0 ? (
+                                        tasks.map((task) => (
+                                            <TaskCard key={task._id} task={task} onDragStart={setDraggedTask} />
+                                        ))
+                                    ) : (
+                                        <div className={`flex flex-col items-center justify-center h-40 rounded-xl border-2 border-dashed ${col.border} text-gray-400`}>
+                                            <span className="text-3xl mb-2">{col.emoji}</span>
+                                            <p className="text-sm font-semibold">No tasks yet</p>
+                                            {col.key === "todo" && <p className="text-xs mt-1">Drop tasks here or create new</p>}
+                                        </div>
+                                    )}
+                                </div>
+                            </div>
+                        )
+                    })}
+                </div>
+            </div>
+        </div>
+    )
+}
+
+export default TasksBoardPage
