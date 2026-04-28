@@ -329,10 +329,7 @@ This project is licensed under the MIT License - see the LICENSE file for detail
 - [🏗️ System Architecture](./SYSTEM_ARCHITECTURE.md)
 - [🗄️ Database Schema](./DATABASE_SCHEMA.md)
 
-### Getting Help
-- 📧 Email: support@aiprojectmanager.com
-- 💬 Discussions: GitHub Issues
-- 🐦 Twitter: [@aiprojectmgr](https://twitter.com/aiprojectmgr)
+
 
 ## 🗺️ Roadmap
 
@@ -355,8 +352,3 @@ This project is licensed under the MIT License - see the LICENSE file for detail
 - **Lines of Code**: 3000+
 - **Documentation**: Comprehensive
 
----
-
-**Made with ❤️ by AI Project Manager Team**
-
-*Transform your project ideas into reality with AI-powered planning*
